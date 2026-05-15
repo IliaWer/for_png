@@ -1,0 +1,270 @@
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+#include <iostream>
+#include <string>
+#include <vector>
+#include <limits>
+#include <algorithm> 
+
+class ImageProcessor {
+private:
+    std::vector<unsigned char> image;
+    int width, height, channels;
+    std::string currentFilename;
+    
+public:
+    // Загрузка изображения
+    bool loadImage(const std::string& filename) {
+        int w, h, c;
+        unsigned char* data = stbi_load(filename.c_str(), &w, &h, &c, 0);
+        
+        if (!data) {
+            std::cerr << "Ошибка: не удалось загрузить изображение " << filename << std::endl;
+            return false;
+        }
+        
+        image.clear();
+        width = w;
+        height = h;
+        channels = c;
+        currentFilename = filename;
+        
+        image.assign(data, data + (width * height * channels));
+        stbi_image_free(data);
+        
+        std::cout << "Изображение загружено: " << width << "x" << height 
+                  << ", каналов: " << channels << std::endl;
+        return true;
+    }
+    
+    // Эффект мозаики
+    void applyMosaicEffect(int blockSize) {
+        if (image.empty()) {
+            std::cerr << "Ошибка: изображение не загружено!" << std::endl;
+            return;
+        }
+        
+        std::vector<unsigned char> result = image;
+        
+        for (int y = 0; y < height; y += blockSize) {
+            for (int x = 0; x < width; x += blockSize) {
+                int sumR = 0, sumG = 0, sumB = 0;
+                int pixelCount = 0;
+                
+                for (int dy = 0; dy < blockSize && y + dy < height; ++dy) {
+                    for (int dx = 0; dx < blockSize && x + dx < width; ++dx) {
+                        int idx = ((y + dy) * width + (x + dx)) * channels;
+                        sumR += image[idx];
+                        sumG += image[idx + 1];
+                        sumB += image[idx + 2];
+                        pixelCount++;
+                    }
+                }
+                
+                int avgR = sumR / pixelCount;
+                int avgG = sumG / pixelCount;
+                int avgB = sumB / pixelCount;
+                
+                for (int dy = 0; dy < blockSize && y + dy < height; ++dy) {
+                    for (int dx = 0; dx < blockSize && x + dx < width; ++dx) {
+                        int idx = ((y + dy) * width + (x + dx)) * channels;
+                        result[idx] = avgR;
+                        result[idx + 1] = avgG;
+                        result[idx + 2] = avgB;
+                        if (channels == 4) result[idx + 3] = image[idx + 3];
+                    }
+                }
+            }
+        }
+        
+        image = result;
+        std::cout << "Эффект мозаики применён (размер блока: " << blockSize << "x" << blockSize << ")" << std::endl;
+    }
+    
+    // Эффект инверсии цветов
+    void applyInvert() {
+        if (image.empty()) return;
+        
+        for (size_t i = 0; i < image.size(); i++) {
+            image[i] = 255 - image[i];
+        }
+        std::cout << "Эффект инверсии применён" << std::endl;
+    }
+    
+    // Эффект сепии
+    void applySepia() {
+        if (image.empty()) return;
+        
+        for (size_t i = 0; i < image.size(); i += channels) {
+            int r = image[i];
+            int g = image[i+1];
+            int b = image[i+2];
+            
+            int newR = std::min(255, (int)(r * 0.393 + g * 0.769 + b * 0.189));
+            int newG = std::min(255, (int)(r * 0.349 + g * 0.686 + b * 0.168));
+            int newB = std::min(255, (int)(r * 0.272 + g * 0.534 + b * 0.131));
+            
+            image[i] = newR;
+            image[i+1] = newG;
+            image[i+2] = newB;
+        }
+        std::cout << "Эффект сепии применён" << std::endl;
+    }
+    
+    // Сохранение изображения
+    bool saveImage(const std::string& filename) {
+        if (image.empty()) {
+            std::cerr << "Ошибка: нет данных для сохранения!" << std::endl;
+            return false;
+        }
+        
+        if (stbi_write_png(filename.c_str(), width, height, channels, image.data(), width * channels)) {
+            std::cout << "Изображение сохранено в файл: " << filename << std::endl;
+            return true;
+        } else {
+            std::cerr << "Ошибка: не удалось сохранить изображение в " << filename << std::endl;
+            return false;
+        }
+    }
+    
+    std::string getCurrentFilename() const {
+        return currentFilename;
+    }
+};
+
+// Функция для очистки буфера ввода
+void clearInputBuffer() {
+    std::cin.clear();
+    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+}
+
+// Функция для получения целого числа от пользователя
+int getUserChoice(int min, int max) {
+    int choice;
+    while (true) {
+        std::cin >> choice;
+        if (std::cin.fail() || choice < min || choice > max) {
+            std::cin.clear();
+            clearInputBuffer();
+            std::cout << "Ошибка! Введите число от " << min << " до " << max << ": ";
+        } else {
+            clearInputBuffer();
+            return choice;
+        }
+    }
+}
+
+int main() {
+    std::cout << "╔═══════════════════════════════════════╗" << std::endl;
+    std::cout << "║   Обработчик изображений PNG         ║" << std::endl;
+    std::cout << "╚═══════════════════════════════════════╝" << std::endl;
+    std::cout << std::endl;
+    
+    ImageProcessor processor;
+    
+    std::string filename;
+    std::cout << "Введите имя PNG файла: ";
+    std::getline(std::cin, filename);
+    
+    if (!processor.loadImage(filename)) {
+        std::cout << "\nНе удалось загрузить изображение. Проверьте:" << std::endl;
+        std::cout << "   - Существует ли файл " << filename << std::endl;
+        std::cout << "   - Находится ли файл в той же папке, что и программа" << std::endl;
+        std::cout << "   - Является ли файл корректным PNG изображением" << std::endl;
+        
+        std::cout << "\nНажмите Enter для выхода...";
+        std::cin.get();
+        return 1;
+    }
+    
+    std::cout << std::endl;
+    
+    std::cout << "Выберите эффект для применения:" << std::endl;
+    std::cout << "   1. Мозаика" << std::endl;
+    std::cout << "   2. Инверсия цветов" << std::endl;
+    std::cout << "   3. Сепия" << std::endl;
+    std::cout << "   4. Все эффекты (мозаика + инверсия + сепия)" << std::endl;
+    std::cout << "Ваш выбор (1-4): ";
+    
+    int effect = getUserChoice(1, 4);
+    
+    std::cout << std::endl;
+    std::cout << "Применяем эффект..." << std::endl;
+    
+    switch (effect) {
+        case 1: {
+            std::cout << "Введите размер блока для мозаики (например, 8, 16, 32): ";
+            int blockSize;
+            std::cin >> blockSize;
+            clearInputBuffer();
+            if (blockSize < 1) blockSize = 8;
+            processor.applyMosaicEffect(blockSize);
+            break;
+        }
+        case 2:
+            processor.applyInvert();
+            break;
+        case 3:
+            processor.applySepia();
+            break;
+        case 4:
+            std::cout << "Применяем мозаику (размер блока 16)..." << std::endl;
+            processor.applyMosaicEffect(16);
+            processor.applyInvert();
+            processor.applySepia();
+            break;
+    }
+    
+    std::cout << std::endl;
+    
+    std::string outputFilename;
+    size_t dotPos = filename.find_last_of('.');
+    if (dotPos != std::string::npos) {
+        outputFilename = filename.substr(0, dotPos) + "_processed" + filename.substr(dotPos);
+    } else {
+        outputFilename = filename + "_processed.png";
+    }
+    
+    std::cout << "Сохранить обработанное изображение?" << std::endl;
+    std::cout << "   Имя по умолчанию: " << outputFilename << std::endl;
+    std::cout << "   Введите 'y' для сохранения, любая клавиша для отмены: ";
+    
+    char saveChoice;
+    std::cin >> saveChoice;
+    clearInputBuffer();
+    
+    if (saveChoice == 'y' || saveChoice == 'Y') {
+        std::cout << "\nВведите имя для сохранения (или нажмите Enter для имени по умолчанию): ";
+        std::string customName;
+        std::getline(std::cin, customName);
+        
+        if (!customName.empty()) {
+            outputFilename = customName;
+            if (outputFilename.find('.') == std::string::npos) {
+                outputFilename += ".png";
+            }
+        }
+        
+        std::cout << std::endl;
+        if (processor.saveImage(outputFilename)) {
+            std::cout << "\nГотово! Обработанное изображение сохранено в: " << outputFilename << std::endl;
+            std::cout << "\nПолный путь: ";
+            #ifdef _WIN32
+            system("cd");
+            #else
+            system("pwd");
+            #endif
+            std::cout << "/" << outputFilename << std::endl;
+        }
+    } else {
+        std::cout << "\nСохранение отменено." << std::endl;
+    }
+    
+    std::cout << "\nНажмите Enter для выхода...";
+    std::cin.get();
+    
+    return 0;
+}
